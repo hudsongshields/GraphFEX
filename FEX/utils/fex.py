@@ -7,10 +7,35 @@ from FEX.helpers.tree_configs import *
 from ..models.learnable_tree import FEX
 
 
+import math
 import torch
 import torch.nn.functional as F
 from torch.utils.data import TensorDataset, DataLoader
-from sklearn.model_selection import train_test_split
+
+
+def _train_test_split(*tensors, test_size: float, random_state: int):
+    if not tensors:
+        raise ValueError("at least one tensor is required")
+    num_samples = tensors[0].size(0)
+    if any(tensor.size(0) != num_samples for tensor in tensors):
+        raise ValueError("all tensors must have the same first dimension")
+    if not 0.0 < test_size < 1.0:
+        raise ValueError("test_size must lie in (0, 1)")
+
+    generator = torch.Generator(device="cpu").manual_seed(random_state)
+    permutation = torch.randperm(num_samples, generator=generator)
+    num_test = max(1, min(num_samples - 1, math.ceil(num_samples * test_size)))
+    test_indices = permutation[:num_test]
+    train_indices = permutation[num_test:]
+    split = []
+    for tensor in tensors:
+        split.extend(
+            (
+                tensor[train_indices.to(tensor.device)],
+                tensor[test_indices.to(tensor.device)],
+            )
+        )
+    return tuple(split)
 
 class CoupledFEX():
     def __init__(self, self_fex_struct, inter_fex_struct, target_dim, *, 
@@ -75,14 +100,21 @@ class CoupledFEX():
         grouping="random",
         score_nodes=None,
     ):
-        X_train, X_eval, y_train, y_eval = train_test_split(data, target, test_size=0.3, random_state=42)
+        X_train, X_eval, y_train, y_eval = _train_test_split(
+            data, target, test_size=0.3, random_state=42
+        )
         dataloader = DataLoader(
             TensorDataset(X_train, y_train),
             batch_size=batch_size,
             shuffle=True,
             pin_memory=self.device == "cuda",
         )
-        controller_eval_states, finetune_eval_states, controller_eval_target, finetune_eval_target = train_test_split(X_eval, y_eval, test_size=0.5, random_state=42)
+        (
+            controller_eval_states,
+            finetune_eval_states,
+            controller_eval_target,
+            finetune_eval_target,
+        ) = _train_test_split(X_eval, y_eval, test_size=0.5, random_state=42)
         controller_eval_loader = DataLoader(
             TensorDataset(controller_eval_states, controller_eval_target),
             batch_size=batch_size,

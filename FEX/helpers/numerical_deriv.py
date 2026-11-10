@@ -10,9 +10,10 @@ def five_point(timeseries, dt):
             - timeseries[4:, :, :]        # t+2
         ) / (12 * dt))
 
-import numpy as np
-import pysindy as ps
 def smoothed_five_point(timeseries, dt):
+    import numpy as np
+    import pysindy as ps
+
     device = timeseries.device
     dtype = timeseries.dtype
 

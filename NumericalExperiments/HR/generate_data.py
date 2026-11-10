@@ -1,4 +1,3 @@
-from FEX.helpers import numerical_deriv
 import torch
 import networkx as nx
 import numpy as np
@@ -92,6 +91,8 @@ def rk4_step(state: torch.Tensor, adjacency: torch.Tensor, dt: float):
 
 
 def make_timeseries(num_samples: int, adjacency: torch.Tensor, snr: int | None = None, dt: float = 0.01, smoothing=False):
+    from FEX.helpers import numerical_deriv
+
     num_nodes = adjacency.size(0)
     states = torch.empty(num_samples, num_nodes, 3, device=adjacency.device, dtype=adjacency.dtype)
     states[0, :, 0].uniform_(-2.0, 2.0)

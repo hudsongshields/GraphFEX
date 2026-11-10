@@ -326,7 +326,11 @@ class FEX(nn.Module):
             if not coefficient.is_number or abs(float(coefficient)) >= self.expr_thresh:
                 retained_terms.append(term)
 
-        return sp.simplify(sp.Add(*retained_terms))
+        # Global simplify can spend unbounded time factoring mixed
+        # trigonometric/exponential candidates. Expansion above already gives
+        # a deterministic paper-style expression, so reporting should not
+        # block model selection.
+        return sp.Add(*retained_terms)
 
     def simplified_expression(self, variable_names=None):
         return str(self.symbolic_expression(variable_names))

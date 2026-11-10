@@ -1,7 +1,6 @@
 """Graph maximin groups.
 
-Adapted from the 1-maximin loop in GP-inverse
-(src/utils/sparse_cholesky/kolesky/ordering.py). That routine picks the point
+Adapted from the 1-maximin loop in GP-inverse. That routine picks the point
 farthest from the points already chosen. Here the distance is hop distance on
 the interaction graph, and each node is then assigned to the nearest chosen
 center with group sizes matched to the random partition in group_loss.
