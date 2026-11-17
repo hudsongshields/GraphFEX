@@ -30,8 +30,8 @@ def hr_fex_specs(device, args):
     return {
         0: ("coupled", dict(
             self_fex_struct="depth_3_leaves_4_config", inter_fex_struct="depth_2_tree_config", target_dim=0,
-            controller_epochs=400, controller_lr=0.01, finetune_epochs=20000, finetune_lr=1e-4,
-            num_fex_epochs=60, self_lr=0.04, inter_lr=0.04, bfgs_epochs=20, bfgs_lr=0.8, poolsize=10,
+            controller_epochs=300, controller_lr=0.01, finetune_epochs=20000, finetune_lr=1e-4,
+            num_fex_epochs=80, self_lr=0.02, inter_lr=0.02, bfgs_epochs=20, bfgs_lr=1.0, poolsize=10,
             device=device, expression_threshold=0.1,
         ), dict(num_workers=args.num_workers, finetune_bs=64)),
         1: ("single", dict(
