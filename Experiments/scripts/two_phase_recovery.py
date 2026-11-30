@@ -93,8 +93,24 @@ def sl_data(snr):
 
     num_traj = 5
     timesteps = 1000
-    adj_matrix = make_adjacency(10000, 2, 7)
+    adj_matrix = make_adjacency(100, 2, 7)
     timeseries, t_derivs, _ = make_data(num_trajectories=num_traj, num_timesteps=timesteps, adjacency=adj_matrix, coupling=0.15, snr=snr, smoothing=False)
+    return adj_matrix, timeseries, t_derivs
+
+def fracdiff_data(snr):
+    from Experiments.data.FracDiff.generate_data import build_graph, make_data
+    
+    num_intervals = 100
+    num_samples = 5000
+    _, adj_matrix, _ = build_graph(num_intervals, alpha=1.5)
+    timeseries, t_derivs = make_data(num_samples=num_samples, adjacency=adj_matrix, snr=snr, smoothing=False)
+    
+    # Remove ghost nodes (last 2) from states, derivatives, and adjacency
+    # Ghost nodes are an implementation detail for the fractional Laplacian
+    timeseries = timeseries[:, :-2, :]
+    t_derivs = t_derivs[:, :-2, :]
+    adj_matrix = adj_matrix[:-2, :-2]
+    
     return adj_matrix, timeseries, t_derivs
 
 
@@ -152,6 +168,22 @@ SYSTEMS = {
             1: ("x1 + x2 - x1**2*x2 - x2**3", "0"),
         },
     ),
+    "fracdiff": dict(
+        data_fn=fracdiff_data,
+        dim=1,
+        self_poly_order=1,
+        coupled_poly_order=1,
+        library_kwargs=dict(
+            TrigonometricIndex=False, ExponentialIndex=False, FractionalIndex=False, ActivationIndex=False,
+            RescalingIndex=False, CoupledTrigonometricIndex=False, CoupledExponentialIndex=False,
+            CoupledFractionalIndex=False, CoupledActivationIndex=False, CoupledRescalingIndex=False,
+        ),
+        lambda_file=f"{TWOPHASEPATH}/thresholds/Lambda_StruBal.csv",
+        output=f"{TWOPHASEPATH}/../results/FracDiff/two_phase/recovered_two_phase",
+        ground_truth={
+            0: ("0", "1.0*x2 - 1.0*x1"),
+        },
+    ),
 }
 
 
@@ -190,9 +222,9 @@ def run_system(system_name, snr):
 
     n_nodes = adj_matrix.shape[0]
     dim = system["dim"]
-    keep = 20
-    sample_times = 25
-    batch_size = 20
+    keep = 10
+    sample_times = 10
+    batch_size = 25
     plot_start = 0.5
     plot_end = 0.7
 
@@ -248,7 +280,7 @@ def run_system(system_name, snr):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--systems", nargs="+", choices=list(SYSTEMS), default=list(SYSTEMS))
-    parser.add_argument("--snr_levels", type=int, nargs="+", default=[37.5, 45, 52.5, 60, 67.5])
+    parser.add_argument("--snr_levels", type=float, nargs="+", default=[37.5, 45, 52.5, 60, 67.5])
     args = parser.parse_args()
 
     results = {}

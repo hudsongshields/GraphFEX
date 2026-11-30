@@ -66,6 +66,12 @@ def random_batch_generation(X,y,Number,batch_number):
         y_sample = pd.concat([y_sample, tmp2], ignore_index=True)
     return X_sample, y_sample, sample_list
 
+def select_extreme_terms(coefficients, head_count, tail_count):
+    ordered = coefficients.sort_values()
+    head_count = min(head_count, len(ordered))
+    tail_count = min(tail_count, len(ordered) - head_count)
+    return pd.concat([ordered.head(head_count), ordered.tail(tail_count)])
+
 def PhaseOne(FuncMatrix, NumDiv, Nnodes, dim, Dim, keep, Lambda, plotstart, plotend):
     X_all = FuncMatrix*1
     y_all = NumDiv*1
@@ -111,22 +117,19 @@ def PhaseOne(FuncMatrix, NumDiv, Nnodes, dim, Dim, keep, Lambda, plotstart, plot
         reg1.coef_[i] = reg1.coef_[i]*y_norml1[dim]/x_norml1[i]
 
     coef1 = pd.Series(reg1.coef_, index = X_col)
-    imp_ = pd.concat([coef1.sort_values().head(int(keep/2)),
-                    coef1.sort_values().tail(int(keep/2))])
+    imp_ = select_extreme_terms(coef1, int(keep/2), int(keep/2))
     imp_no_cons = imp_ + (1e-10)
     print("Elementary functions discovered by Phase 1 without constant.")
     print(imp_no_cons)
 
-    imp_coef1 = pd.concat([coef1.sort_values().head(int(keep/2)),
-                        coef1.sort_values().tail(int(keep/2-1))])
+    imp_coef1 = select_extreme_terms(coef1, int(keep/2), int(keep/2-1))
     imp_cons = imp_coef1 + (1e-10)
     imp_cons['constant'] = reg1.intercept_*y_norml1[dim]/L
     print("Elementary functions discovered by Phase 1 with constant.")
     print(imp_cons)
 
     # Constant test
-    imp_coef1_1 = pd.concat([coef1.sort_values().head(int(keep/2)),
-                        coef1.sort_values().tail(int(keep/2-2))])
+    imp_coef1_1 = select_extreme_terms(coef1, int(keep/2), int(keep/2-2))
     imp_cons_1  = imp_coef1_1 + (1e-10)
     imp_cons_1['constant'] = reg1.intercept_*y_norml1[dim]/L
 
@@ -288,6 +291,6 @@ def PhaseTwo(Matrix, NumDiv, Nnodes, dim, keep, SampleTime, batchsize, Lambda, i
 
 def TwoPhaseInference(FuncMatrix, NumDiv, Nnodes, dim, Dim, keep, SampleTime, batchsize, Lambda, plotstart, plotend):
     PhaseOne_series,intercept,imp_cons,imp_no_cons = PhaseOne(FuncMatrix, NumDiv, Nnodes, dim, Dim, keep, Lambda, plotstart, plotend)
-    InferredResults, aic_final = PhaseTwo(FuncMatrix, NumDiv, Nnodes, dim, keep, SampleTime, batchsize, Lambda, intercept,imp_cons,imp_no_cons)
+    phase_two_keep = min(keep, len(imp_cons) if intercept else len(imp_no_cons))
+    InferredResults, aic_final = PhaseTwo(FuncMatrix, NumDiv, Nnodes, dim, phase_two_keep, SampleTime, batchsize, Lambda, intercept,imp_cons,imp_no_cons)
     return InferredResults, PhaseOne_series, aic_final, intercept
-

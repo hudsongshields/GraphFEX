@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Literal, Optional
 import torch
 
 from pathlib import Path
@@ -23,6 +24,10 @@ class FEXConfig():
     target_dim: int = 0
     expression_threshold: float = 1e-3
 
+    loss_formulation: Literal["strong", "weak"] = "strong"
+    weak_dt: float = 0.01
+    weak_window_width: int = 5
+    weak_window_stride: Optional[int] = None
 
     lr: float = 0.02
     inter_lr: float = 0.008

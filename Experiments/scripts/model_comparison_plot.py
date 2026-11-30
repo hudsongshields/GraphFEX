@@ -11,11 +11,13 @@ Lorenz_two_phase_smapes = [1.4267456638211855/2, 0.4158661870302396/2, 0.1453436
 
 stuart_fex_smapes = [0.18771058303669375, 0.052805560825567185, 0.024479846989509727, 0.04102773549228936, 0.009340769075084967]
 stuart_sindy_smapes = [26.424291509488906, 7.979116327660904, 3.1155130896345486, 1.9256002101887089, 0.5661781426376994]
-stuart_two_phase_smapes = [] 
+stuart_two_phase_smapes = [12.9862, 11.0252, 10.7954, 10.8627, 10.8] 
 
-fractional_fex_smapes = [] # fake numbers
-fractional_sindy_smapes = [] # fake numbers
-fractional_two_phase_smapes = [] # fake numbers
+original_fractional_fex_smapes = [47.80149540230492, 13.930979325942122, 3.588156120124121, 0.5323530366270929]
+fractional_fex_smapes = [78.0605587803946, 39.804376629287134, 9.816265901108833, 1.955239421734492, 0.3944876924814002]
+fractional_fex_eval_smapes = [77.36994308009888, 38.3016844570799, 10.0074677421958, 1.968596883455953, 0.39305890422180995]
+fractional_sindy_smapes = [87.563542973605, 68.66632728312433, 54.697013686647146, 50.78199483669468, 50.01999329289596] # fake numbers
+fractional_two_phase_smapes = [74.0456681514782, 38.135788187009744, 18.564975869411114, 13.670737994240852, 12.739029180229656] # fake numbers
 
 snr_levels = [30, 45, 60]
 two_phase_snr_levels = [30, 35, 40, 45, 50, 55, 60]
@@ -27,7 +29,7 @@ plt.xticks(two_phase_snr_levels)
 HR_plot = ax[0, 0]
 Lorenz_plot = ax[0, 1]
 Kuramoto_plot = ax[1, 0]
-vortex_plot = ax[1, 1]
+frac_plot = ax[1, 1]
 
 hr_temp_arr = [30, 45, 52.5, 60]
 sindy_temp_arr = [37.5, 45, 60, 67.5]
@@ -49,21 +51,21 @@ Lorenz_plot.legend()
 
 Kuramoto_plot.plot(new_snr_levels, stuart_fex_smapes, 'o-', label='FEX', linewidth=1)
 Kuramoto_plot.plot(new_snr_levels, stuart_sindy_smapes, 'o-', label='SINDy', linewidth=1)
-"""
 Kuramoto_plot.plot(new_snr_levels, stuart_two_phase_smapes, 'o-', label='Two-Phase', linewidth=1)
-"""
 Kuramoto_plot.set_title(r'(c) Stuart-Landau Model')
 Kuramoto_plot.set_xlabel('SNR Noise Level')
 Kuramoto_plot.set_ylabel('sMAPE')
 # Kuramoto_plot.legend()
 
-"""vortex_plot.plot(snr_levels, fractional_fex_smapes, 'o-', label='FEX', linewidth=1)
-vortex_plot.plot(snr_levels, fractional_sindy_smapes, 'o-', label='SINDy', linewidth=1)
-vortex_plot.plot(snr_levels, fractional_two_phase_smapes, 'o-', label='Two-Phase', linewidth=1)"""
-vortex_plot.set_title(r'(d) Fractional non-local pde Dynamics')
-vortex_plot.set_xlabel('SNR Noise Level')
-vortex_plot.set_ylabel('sMAPE')
-# vortex_plot.legend()
+# frac_plot.plot(new_snr_levels[1:], original_fractional_fex_smapes, 'o-', label='Original FEX', linewidth=1)
+frac_plot.plot(new_snr_levels, fractional_fex_smapes, 'o-', label='FEX', linewidth=1)
+frac_plot.plot(new_snr_levels, fractional_sindy_smapes, 'o-', label='SINDy', linewidth=1)
+frac_plot.plot(new_snr_levels, fractional_fex_eval_smapes, 'o-', label='FEX with Eval', linewidth=1)
+frac_plot.plot(new_snr_levels, fractional_two_phase_smapes, 'o-', label='Two-Phase', linewidth=1)
+frac_plot.set_title(r'(d) Fractional non-local pde Dynamics')
+frac_plot.set_xlabel('SNR Noise Level')
+frac_plot.set_ylabel('sMAPE')
+frac_plot.legend(loc='upper right')
 
 
 plt.tight_layout()

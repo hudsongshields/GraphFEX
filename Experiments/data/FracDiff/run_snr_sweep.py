@@ -1,6 +1,6 @@
 """Small FEX search on the fPINNs 1D space-fractional example, SNR 30-70 dB.
 
-Time derivative: five-point differences (no smoothing). Target: u_t - f.
+Time derivative: five-point differences (smoothed with --smoothing). Target: u_t - f.
 Truth: forcing F(u_i) = 0, interaction G(u_i, u_j) = c * (u_j - u_i) with c = 1.
 """
 
@@ -44,25 +44,30 @@ def interaction_coefficients(model):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--snrs", default="none,30,37.5,45,52.5,60,67.5")
+    parser.add_argument("--snrs", default="37.5,45,52.5,60,67.5")
     parser.add_argument("--self-tree", default="depth_1_tree_config")
     parser.add_argument("--inter-tree", default="depth_1_tree_config")
-    parser.add_argument("--controller-epochs", type=int, default=16)
+    parser.add_argument("--controller-epochs", type=int, default=32)
     parser.add_argument("--cands", type=int, default=8)
     parser.add_argument("--fex-epochs", type=int, default=20)
     # This problem is badly conditioned (edge weights ~ h^-alpha, and u_j and
     # u_i enter almost collinearly), so Adam alone stalls far from the optimum.
     # L-BFGS reaches the least-squares solution; give it enough iterations.
-    parser.add_argument("--bfgs-epochs", type=int, default=50)
+    parser.add_argument("--bfgs-epochs", type=int, default=80)
     parser.add_argument("--bfgs-lr", type=float, default=1.0)
     # CoupledFEX.fit fine-tunes with Adam only and keeps the best *Adam* epoch,
     # which can be worse than the L-BFGS solution it started from. 0 = just
     # re-score the pool on the held-out split.
-    parser.add_argument("--finetune-epochs", type=int, default=0)
+    parser.add_argument("--finetune-epochs", type=int, default=5000)
     parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--num-groups", type=int, default=1)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--test-size", type=float, default=0.2)
     parser.add_argument("--num-intervals", type=int, default=100)
     parser.add_argument("--amplitude", type=float, default=1.0)
+    parser.add_argument("--T", type=float, default=1.0, help="Final simulation time")
+    parser.add_argument("--dt", type=float, default=0.01, help="Time step; samples = T / dt + 1")
+    parser.add_argument("--smoothing", type=bool, default=False)
     parser.add_argument("--out", default="fracdiff_results.json")
     args = parser.parse_args()
 
@@ -73,19 +78,32 @@ def main():
     results = []
     for snr in snrs:
         reseed(args.seed)
-        data = make_dataset(snr, num_intervals=args.num_intervals, amplitude=args.amplitude)
+        # change operations to remove sin
+        from FEX.helpers import operations
+        operations.UNARY_OPS[:] = [op for op in operations.UNARY_OPS if op is not operations.sin]
+
+        # Compute timesteps from T and dt for the dataset generation
+        data = make_dataset(
+            snr,
+            num_intervals=args.num_intervals,
+            amplitude=args.amplitude,
+            T=args.T,
+            dt=args.dt,
+            smoothing=args.smoothing
+        )
         model = CoupledFEX(
             args.self_tree, args.inter_tree, target_dim=0,
             controller_epochs=args.controller_epochs, cands_per_cycle=args.cands,
             num_fex_epochs=args.fex_epochs, bfgs_epochs=args.bfgs_epochs,
             self_lr=0.05, inter_lr=0.05, bfgs_lr=args.bfgs_lr,
-            finetune_epochs=args.finetune_epochs, finetune_lr=1e-2,
+            finetune_epochs=args.finetune_epochs, finetune_lr=1e-4,
             poolsize=3,
         )
         model.fit(
             data["states"], data["targets"], data["adjacency"],
             batch_size=32, num_workers=args.workers, finetune_bs=32,
-            score_nodes=data["score_nodes"],
+            num_groups=args.num_groups,
+            score_nodes=data["score_nodes"], test_size=args.test_size
         )
         coeffs = interaction_coefficients(model)
         forcing = str(model.best_model.forcing_tree.symbolic_expression(["u"]))
@@ -97,6 +115,10 @@ def main():
             "snr": snr,
             "num_intervals": args.num_intervals,
             "amplitude": args.amplitude,
+            "smoothing": args.smoothing,
+            "num_groups": args.num_groups,
+            "T": args.T,
+            "dt": args.dt,
             "forcing": forcing,
             "interaction": coeffs["expr"],
             "c_hat": c_hat,

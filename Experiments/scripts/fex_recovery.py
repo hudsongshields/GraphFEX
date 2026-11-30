@@ -30,8 +30,8 @@ def hr_fex_specs(device, args):
     return {
         0: ("coupled", dict(
             self_fex_struct="depth_3_leaves_4_config", inter_fex_struct="depth_2_tree_config", target_dim=0,
-            controller_epochs=300, controller_lr=0.01, finetune_epochs=20000, finetune_lr=1e-4,
-            num_fex_epochs=80, self_lr=0.02, inter_lr=0.02, bfgs_epochs=20, bfgs_lr=1.0, poolsize=10,
+            controller_epochs=100, controller_lr=0.002, finetune_epochs=10000, finetune_lr=1e-3,
+            num_fex_epochs=80, self_lr=0.2, inter_lr=0.2, bfgs_epochs=0, bfgs_lr=1.0, poolsize=8,
             device=device, expression_threshold=0.1,
         ), dict(num_workers=args.num_workers, finetune_bs=64)),
         1: ("single", dict(
@@ -94,17 +94,21 @@ def kuramoto_fex_specs(device, args):
 def traffic_sensors_data(args):
     from Experiments.data.TrafficSensors.generate_data import make_data
 
-    return make_data(timesteps=args.timesteps, smoothing=args.smoothing)
+    adjacency, timeseries, derivatives = make_data(
+        timesteps=args.timesteps, smoothing=args.smoothing
+    )
+    speed_scale = 65.0
+    return adjacency, timeseries / speed_scale, derivatives / speed_scale
 
 
 def traffic_sensors_fex_specs(device, args):
     return {
         0: ("coupled", dict(
             self_fex_struct="depth_2_tree_config", inter_fex_struct="depth_2_tree_config",
-            target_dim=0, controller_epochs=200, num_fex_epochs=80, finetune_epochs=5000,
-            finetune_lr=1e-4, self_lr=0.02, inter_lr=0.02, bfgs_epochs=20, bfgs_lr=0.5,
+            target_dim=0, controller_epochs=300, controller_lr=0.005,num_fex_epochs=80, finetune_epochs=10000,
+            finetune_lr=2e-4, self_lr=0.1, inter_lr=0.1, bfgs_epochs=0, bfgs_lr=0.5,
             poolsize=8, device=device, expression_threshold=0.05,
-        ), dict(num_workers=args.num_workers, finetune_bs=512)),
+        ), dict(num_workers=args.num_workers, finetune_bs=64)),
     }
 
 
@@ -172,6 +176,31 @@ def main():
     )
     parser.add_argument("--test_size", type=float, default=0.3)
     parser.add_argument("--target_dim", type=int, default=None, help="Only train a single dimension (default: all)")
+    parser.add_argument(
+        "--loss-formulation",
+        "--loss_formulation",
+        choices=["strong", "weak"],
+        default="strong",
+        help="Derivative-matching loss formulation",
+    )
+    parser.add_argument(
+        "--weak-dt",
+        type=float,
+        default=None,
+        help="Sampling interval required for weak loss (in the time units of the selected experiment)",
+    )
+    parser.add_argument(
+        "--weak-window-width",
+        type=int,
+        default=5,
+        help="Odd number of observations in each weak-form window",
+    )
+    parser.add_argument(
+        "--weak-window-stride",
+        type=int,
+        default=None,
+        help="Optional stride between weak-form window centers, in observations",
+    )
     parser.add_argument("--num_workers", type=int, default=1)
     parser.add_argument(
         "--grouping",
@@ -192,10 +221,9 @@ def main():
     checkpoint = None
     if args.checkpoint:
         checkpoint = f'{args.experiment}_snr{args.snr}_dim{args.target_dim}'
-    if args.num_groups < 1:
-        parser.error("--num_groups/--num-groups must be at least 1")
-    if not 0 < args.test_size < 1:
-        parser.error("--test_size must be between 0 and 1")
+    if args.loss_formulation == "weak":
+        if args.weak_window_width < 3 or args.weak_window_width % 2 == 0:
+            parser.error("--weak-window-width must be an odd integer of at least 3")
 
     seed = 42
     random.seed(seed)
@@ -213,6 +241,18 @@ def main():
     models = {}
     for dim in dims:
         kind, model_kwargs, fit_kwargs = fex_specs[dim]
+        model_kwargs = dict(model_kwargs)
+        fit_kwargs = dict(fit_kwargs)
+        model_kwargs.update(
+            loss_formulation=args.loss_formulation,
+            weak_dt=args.weak_dt if args.weak_dt is not None else 0.01,
+            weak_window_width=args.weak_window_width,
+            weak_window_stride=args.weak_window_stride,
+        )
+        if args.loss_formulation == "weak":
+            fit_kwargs["times"] = (
+                torch.arange(timeseries.size(0), dtype=torch.float64) * args.weak_dt
+            )
         models[dim] = build_and_fit(
             kind,
             model_kwargs,

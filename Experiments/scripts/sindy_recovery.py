@@ -67,6 +67,36 @@ def stuart_landau_libraries():
     return self_library, neighbor_library
 
 
+def fracdiff_data(snr: float, timesteps: int):
+    from Experiments.data.FracDiff.generate_data import build_graph, make_data
+    
+    num_intervals = 100
+    _, adjacency, _ = build_graph(num_intervals, alpha=1.5)
+    states, derivatives = make_data(
+        num_samples=timesteps,
+        adjacency=adjacency,
+        snr=snr,
+        smoothing=False,
+    )
+    
+    # Remove ghost nodes (last 2) from states, derivatives, and adjacency
+    # Ghost nodes are an implementation detail for the fractional Laplacian
+    states = states[:, :-2, :]
+    derivatives = derivatives[:, :-2, :]
+    adjacency = adjacency[:-2, :-2]
+    
+    return adjacency, states, derivatives
+
+
+def fracdiff_libraries():
+    self_library = ps.PolynomialLibrary(degree=1, include_bias=True)
+    neighbor_library = custom_library(
+        [lambda value: value],
+        [lambda value: f"{value}"],
+    )
+    return self_library, neighbor_library
+
+
 SYSTEMS = {
     "hr": {
         "data_fn": hr_data,
@@ -83,6 +113,14 @@ SYSTEMS = {
         "output": "Experiments/data/StuartLandau/tests/sindy/recovered",
         "threshold": 0.1,
         "alpha": 0.2,
+    },
+    "fracdiff": {
+        "data_fn": fracdiff_data,
+        "library_fn": fracdiff_libraries,
+        "feature_names": ["u"],
+        "output": "Experiments/results/FracDiff/sindy/",
+        "threshold": 0.01,
+        "alpha": 0.05,
     },
 }
 

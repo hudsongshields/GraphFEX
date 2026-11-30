@@ -1,4 +1,5 @@
 
+import math
 from typing import List, Optional
 from ..helpers.maximin import maximin_group_ids
 from ..models.learnable_tree import FEX
@@ -29,9 +30,8 @@ def test_total_loss(batch_x, batch_dy_val, self_tree, inter_tree, adj_matrix):
     return loss
 
 
-def total_loss(
+def predict_derivatives(
     batch_x,
-    batch_dy_val,
     self_tree,
     inter_tree=None,
     adj_mat_nodes=None,
@@ -43,7 +43,6 @@ def total_loss(
     if score_nodes is not None:
         score_nodes = score_nodes.to(device=batch_x.device, dtype=torch.long)
         score_x = batch_x[:, score_nodes, :]
-        batch_dy_val = batch_dy_val[:, score_nodes, :]
         forcing_out = self_tree(score_x.reshape(B * score_nodes.numel(), D)).reshape(B, score_nodes.numel(), 1)
     else:
         forcing_out = self_tree(batch_x.reshape(B * G, D)).reshape(B, G, 1)
@@ -74,6 +73,31 @@ def total_loss(
         interaction_out.scatter_add_(1, local_idx, inter_out)
         batch_dy = forcing_out + interaction_out
 
+    return batch_dy
+
+
+def total_loss(
+    batch_x,
+    batch_dy_val,
+    self_tree,
+    inter_tree=None,
+    adj_mat_nodes=None,
+    adj_mat_edges=None,
+    edge_weights=None,
+    score_nodes=None,
+):
+    batch_dy = predict_derivatives(
+        batch_x,
+        self_tree,
+        inter_tree,
+        adj_mat_nodes,
+        adj_mat_edges,
+        edge_weights,
+        score_nodes,
+    )
+    if score_nodes is not None:
+        score_nodes = score_nodes.to(device=batch_x.device, dtype=torch.long)
+        batch_dy_val = batch_dy_val[:, score_nodes, :]
     return F.mse_loss(batch_dy, batch_dy_val)
 
 
@@ -150,3 +174,171 @@ def group_loss(
         group_edge_weights,
         score_nodes=score_nodes,
     )
+
+
+def build_variational_windows(
+    real_x_timeseries,
+    times,
+    dt,
+    window_width,
+    window_stride=1,
+    trajectory_ids=None,
+    target_dim=0,
+):
+    """Precompute valid chronological windows, test function integrals, and observed integrals
+
+    """
+    if real_x_timeseries.ndim != 3:
+        raise ValueError("real_x_timeseries must have shape (timesteps, nodes, state_dim)")
+    if not math.isfinite(dt) or dt <= 0:
+        raise ValueError("dt must be finite and positive")
+    if not isinstance(window_width, int) or window_width < 3 or window_width % 2 == 0:
+        raise ValueError("window_width must be an odd integer of at least 3")
+    if not isinstance(window_stride, int) or window_stride <= 0:
+        raise ValueError("window_stride must be a positive integer")
+
+    num_timesteps, num_nodes, state_dim = real_x_timeseries.shape
+    if target_dim < 0 or target_dim >= state_dim:
+        raise ValueError("target_dim must identify a state dimension in real_x_timeseries")
+    times = torch.as_tensor(times, device=real_x_timeseries.device, dtype=torch.float64)
+    if times.ndim != 1 or times.numel() != num_timesteps:
+        raise ValueError("times must be a one-dimensional timestamp for every observation")
+
+
+    if trajectory_ids is None:
+        trajectory_ids = torch.zeros(num_timesteps, device=times.device, dtype=torch.long)
+    else:
+        trajectory_ids = torch.as_tensor(trajectory_ids, device=times.device).reshape(-1)
+        if trajectory_ids.numel() != num_timesteps:
+            raise ValueError("trajectory_ids must contain one ID for every observation")
+
+    radius = window_width // 2
+    centers = torch.arange(radius, num_timesteps - radius, window_stride,
+        device=real_x_timeseries.device,
+    )
+    
+    offsets = torch.arange(-radius, radius + 1, device=centers.device)
+    window_indices = centers[:, None] + offsets[None, :]
+    window_times = times[window_indices]
+    # check that all windows belong to the same trajectory
+    window_ids = trajectory_ids[window_indices]
+    same_trajectory = torch.all(window_ids == window_ids[:, :1], dim=1)
+
+    # Check for dropped frames or sensor hiccups within windows
+    correct_spacing = torch.isclose(
+        window_times[:, 1:] - window_times[:, :-1],
+        torch.as_tensor(dt, device=times.device, dtype=times.dtype),
+        rtol=1e-4,
+        atol=max(1e-8, abs(dt) * 1e-6),
+    ).all(dim=1)
+    valid = same_trajectory & correct_spacing
+    window_indices = window_indices[valid]
+    if window_indices.numel() == 0:
+        raise ValueError("no valid windows remain after checking timestamps and trajectory boundaries")
+
+    # Compute test function
+    relative_times = offsets.to(dtype=times.dtype) * dt
+    half_width = radius * dt
+    normalized = relative_times / half_width
+    test_function = (1 - normalized.square()).square().to(real_x_timeseries.dtype)
+    test_function_deriv = (-4 * relative_times / (half_width ** 2) * (1 - normalized.square())).to(real_x_timeseries.dtype)
+
+    observed_windows = real_x_timeseries[window_indices]
+    observed_integrals = -dt * torch.einsum(
+        "w,kwnd->knd",
+        test_function_deriv,
+        observed_windows[..., target_dim:target_dim + 1],
+    )
+    return window_indices[:, 0], test_function, test_function_deriv, observed_integrals
+
+
+def variational_loss_formulation(
+    real_x_timeseries,
+    predicted_dy_timeseries,
+    test_function,
+    test_function_deriv,
+    dt,
+    *,
+    window_starts=None,
+    observed_data_integrals=None,
+    target_dim=0,
+    node_indices=None,
+):
+    """
+    Compute the weak-form residual MSE over chronological windows.
+
+    ``real_x_timeseries`` has shape (T, N, D), while predictions may be either
+    (T, N, D_out) or already gathered as (K, W, N, D_out). ``window_starts``
+    identifies windows in the former case and is also required when gathering
+    observed states. Precomputed ``observed_data_integrals`` may be supplied
+    with shape (K, N, 1).
+    """
+    if test_function.ndim != 1 or test_function_deriv.ndim != 1:
+        raise ValueError("test_function and test_function_deriv must be one-dimensional")
+    if test_function.shape != test_function_deriv.shape:
+        raise ValueError("test_function and test_function_deriv must have the same shape")
+    if predicted_dy_timeseries.ndim == 3:
+        if window_starts is None:
+            raise ValueError("window_starts are required for full-timeseries predictions")
+        window_offsets = torch.arange(
+            test_function.numel(), device=predicted_dy_timeseries.device
+        )
+        prediction_indices = window_starts.to(
+            device=predicted_dy_timeseries.device, dtype=torch.long
+        )[:, None] + window_offsets[None, :]
+        predicted_windows = predicted_dy_timeseries[prediction_indices]
+    elif predicted_dy_timeseries.ndim == 4:
+        predicted_windows = predicted_dy_timeseries
+    else:
+        raise ValueError("predicted_dy_timeseries must have 3 or 4 dimensions")
+
+    if predicted_windows.size(1) != test_function.numel():
+        raise ValueError("prediction window width must match the test-function weights")
+    if not math.isfinite(dt) or dt <= 0:
+        raise ValueError("dt must be finite and positive")
+
+    weights = test_function.to(
+        device=predicted_windows.device, dtype=predicted_windows.dtype
+    )
+    if observed_data_integrals is None:
+        if real_x_timeseries.ndim != 3 or window_starts is None:
+            raise ValueError("window_starts are required to compute observed-data integrals")
+        window_offsets = torch.arange(
+            weights.numel(), device=real_x_timeseries.device
+        )
+        state_indices = window_starts.to(
+            device=real_x_timeseries.device, dtype=torch.long
+        )[:, None] + window_offsets[None, :]
+        observed_windows = real_x_timeseries[state_indices]
+        if target_dim < 0 or target_dim >= observed_windows.size(-1):
+            raise ValueError("target_dim must identify a state dimension")
+        deriv_weights = test_function_deriv.to(
+            device=observed_windows.device, dtype=observed_windows.dtype
+        )
+        observed_data_integrals = -dt * torch.einsum(
+            "w,kwnd->knd",
+            deriv_weights,
+            observed_windows[..., target_dim:target_dim + 1],
+        )
+
+    observed_data_integrals = observed_data_integrals.to(
+        device=predicted_windows.device, dtype=predicted_windows.dtype
+    )
+    if node_indices is not None:
+        node_indices = node_indices.to(device=predicted_windows.device, dtype=torch.long)
+        predicted_windows = predicted_windows[:, :, node_indices, :]
+        observed_data_integrals = observed_data_integrals[:, node_indices, :]
+    if observed_data_integrals.shape != (
+        predicted_windows.size(0),
+        predicted_windows.size(2),
+        predicted_windows.size(3),
+    ):
+        raise ValueError(
+            "observed-data integrals must match the prediction window, node, and output dimensions"
+        )
+
+    predicted_integrals = dt * torch.einsum(
+        "w,kwnd->knd", weights, predicted_windows
+    )
+    residual = (predicted_integrals - observed_data_integrals) / (dt * weights.sum())
+    return residual.square().mean()

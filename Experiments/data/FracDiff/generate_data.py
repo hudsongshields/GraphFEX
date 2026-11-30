@@ -24,6 +24,8 @@ import math
 import numpy as np
 import torch
 
+from FEX.helpers.numerical_deriv import smoothed_five_point
+
 
 def fractional_weights(alpha: float, num: int) -> np.ndarray:
     """Fractional centred-difference weights g_0..g_num (g_k < 0 for k >= 1)."""
@@ -101,7 +103,7 @@ def five_point(u: torch.Tensor, dt: float):
     return u[2:-2], du
 
 
-def make_dataset(snr=None, *, num_intervals=100, alpha=1.5, c=1.0, T=1.0, dt=0.01, noise_seed=0, amplitude=1.0):
+def make_dataset(snr=None, *, num_intervals=100, alpha=1.5, c=1.0, T=1.0, dt=0.01, noise_seed=0, amplitude=1.0, smoothing=False):
     """Training pairs for FEX.
 
     amplitude scales the exact solution and the source together (the PDE is
@@ -109,6 +111,9 @@ def make_dataset(snr=None, *, num_intervals=100, alpha=1.5, c=1.0, T=1.0, dt=0.0
     has |u| <= 0.3, where u, sin(u) and u + small*u^3 are nearly the same
     function; amplitude 5 gives |u| up to about 1.5 so FEX can tell them apart.
     The noise is set relative to the scaled signal, so the SNR is unchanged.
+
+    smoothing=True uses a smoothed finite difference (Savitzky-Golay, window 11)
+    and returns the smoothed states; otherwise plain five-point differences.
 
     Returns dict with
       states   (time, n_int + 2, 1)  observed u, ghosts fixed at 0
@@ -125,7 +130,10 @@ def make_dataset(snr=None, *, num_intervals=100, alpha=1.5, c=1.0, T=1.0, dt=0.0
         generator = torch.Generator().manual_seed(noise_seed + int(snr))
         observed = add_noise_db(u, snr, generator)
 
-    u_mid, du = five_point(observed, dt)
+    if smoothing:
+        u_mid, du = smoothed_five_point(observed, dt=dt)
+    else:
+        u_mid, du = five_point(observed, dt)
     t_mid = t[2:-2]
     target = du - amplitude * source(x, t_mid, alpha, c)
     clean_target = -amplitude * c * fractional_laplacian_of_profile(x, alpha)[None, :] * torch.exp(-t_mid)[:, None]
@@ -143,3 +151,38 @@ def make_dataset(snr=None, *, num_intervals=100, alpha=1.5, c=1.0, T=1.0, dt=0.0
         "x": x,
         "t": t_mid,
     }
+
+
+def make_data(
+    num_samples: int,
+    adjacency: torch.Tensor,
+    snr: int | None = None,
+    smoothing: bool = False,
+    num_intervals: int = 100,
+    alpha: float = 1.5,
+    c: float = 1.0,
+    amplitude: float = 1.0,
+    noise_seed: int = 0,
+    dt: float = 0.01,
+):
+    """API matching other experiments' make_data functions for seamless integration into scripts.
+    
+    Computes T from num_samples and dt: T = (num_samples - 1) * dt.
+    
+    Returns tuple of (states, derivatives) where:
+      states       (time, n_int + 2, 1)  observed u, ghosts fixed at 0
+      derivatives  (time, n_int + 2, 1)  five-point u_t minus the known source f
+    """
+    T = (num_samples - 1) * dt
+    data = make_dataset(
+        snr=snr,
+        num_intervals=num_intervals,
+        alpha=alpha,
+        c=c,
+        T=T,
+        dt=dt,
+        noise_seed=noise_seed,
+        amplitude=amplitude,
+        smoothing=smoothing,
+    )
+    return data["states"], data["targets"]

@@ -48,6 +48,32 @@ graph TD
 | finetune lr | Step size for weights of both FEX during finetuning optim |
 | Batch Size | Samples per fex training step |
 | Samples | Number of data samples (timesteps) used in training |
+
+### Weak variational loss
+
+Strong derivative-matching loss remains the default. To use the weak formulation,
+set `loss_formulation="weak"` on `SingleFEX`, `CoupledFEX`, or `FEXConfig`.
+Weak fitting requires chronological timestamps, supplied as `times=` to `fit`
+or `finetune`; pass `trajectory_ids=` when the input contains multiple
+trajectories. The weak DataLoader is kept sequential, while complete valid
+windows may be sampled in random order during Adam training.
+
+`weak_dt` is the sampling interval, `weak_window_width` is an odd number of
+observations per window (at least 3), and `weak_window_stride` is the optional
+stride between window centers in observations. With `bfgs_epochs > 0`,
+weak training runs L-BFGS after Adam over all valid windows, including during
+finetuning. Set `bfgs_epochs=0` to disable it.
+
+For example, run weak-form HR recovery with a 0.01 sampling interval and
+nine-observation windows:
+
+```bash
+python Experiments/scripts/fex_recovery.py \
+  --experiment hr \
+  --loss-formulation weak \
+  --weak-dt 0.01 \
+  --weak-window-width 9
+```
 | **- Single FEX Parameters -** | |
 | num fex epochs | Number of Adam epochs per candidate in score computation |
 | bfgs epochs | Number of lbfgs epochs per candidate in score computation |
