@@ -112,17 +112,44 @@ def traffic_sensors_fex_specs(device, args):
     }
 
 
+def obs_rossler_data(args):
+    from Experiments.data.obsRossler.generate_data import DEFAULT_DT, make_data
+
+    return make_data(
+        network=args.network,
+        coupling=args.coupling,
+        repetition=args.repetition,
+        dt=args.weak_dt if args.loss_formulation == "weak" and args.weak_dt is not None else DEFAULT_DT,
+        timesteps=args.timesteps,
+        smoothing=False,
+        phase=True,
+    )
+
+
+def obs_rossler_fex_specs(device, args):
+    return {
+        0: ("coupled", dict(
+            self_fex_struct="depth_2_tree_config", inter_fex_struct="depth_2_tree_config",
+            target_dim=0, controller_epochs=150, controller_lr=0.01, num_fex_epochs=100, finetune_epochs=5000,
+            finetune_lr=2e-4, self_lr=0.2, inter_lr=0.2, bfgs_epochs=0, bfgs_lr=0.5,
+            poolsize=8, device=device, expression_threshold=0.05,
+        ), dict(num_workers=args.num_workers, finetune_bs=64)),
+    }
+
+
 DATA_FNS = {
     "hr": hr_data,
     "lorenz": lorenz_data,
     "kuramoto": kuramoto_data,
     "traffic_sensors": traffic_sensors_data,
+    "obs_rossler": obs_rossler_data,
 }
 SPEC_FNS = {
     "hr": hr_fex_specs,
     "lorenz": lorenz_fex_specs,
     "kuramoto": kuramoto_fex_specs,
     "traffic_sensors": traffic_sensors_fex_specs,
+    "obs_rossler": obs_rossler_fex_specs,
 }
 
 
@@ -164,11 +191,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--experiment",
-        choices=["hr", "lorenz", "kuramoto", "traffic_sensors"],
+        choices=list(DATA_FNS),
         required=True,
     )
     parser.add_argument("--snr", type=float, default=None)
     parser.add_argument("--timesteps", type=int, default=5000)
+    parser.add_argument("--network", type=int, default=1, help="Observed Rossler network index")
+    parser.add_argument("--coupling", type=int, default=20, help="Observed Rossler coupling index")
+    parser.add_argument("--repetition", type=int, default=1, help="Observed Rossler repetition")
+    parser.add_argument("--phase", action="store_true", help="Use observed Rossler unwrapped phase")
     parser.add_argument(
         "--smoothing",
         type=bool,
@@ -221,6 +252,12 @@ def main():
     checkpoint = None
     if args.checkpoint:
         checkpoint = f'{args.experiment}_snr{args.snr}_dim{args.target_dim}'
+        if args.experiment == "obs_rossler":
+            checkpoint += f'_net{args.network}_coupling{args.coupling}_rep{args.repetition}_phase{args.phase}'
+    if args.experiment == "obs_rossler" and args.weak_dt is None:
+        from Experiments.data.obsRossler.generate_data import DEFAULT_DT
+
+        args.weak_dt = DEFAULT_DT
     if args.loss_formulation == "weak":
         if args.weak_window_width < 3 or args.weak_window_width % 2 == 0:
             parser.error("--weak-window-width must be an odd integer of at least 3")
