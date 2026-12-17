@@ -137,12 +137,65 @@ def obs_rossler_fex_specs(device, args):
     }
 
 
+def swarmalator_data(args):
+    import sys
+    from pathlib import Path
+    repo_root = next(p for p in (Path.cwd(), *Path.cwd().parents) if (p / 'FEX').is_dir())
+    if str(repo_root) not in sys.path:
+        sys.path.insert(0, str(repo_root))
+
+    from Experiments.data.Swarmalator.generate_data import make_timeseries
+    from Experiments.networks import random_undirected_adjacency
+
+    num_nodes = 50
+    num_trajectories = 5
+    adj_matrix = random_undirected_adjacency(num_nodes, target_degree=4)
+    timeseries, t_derivs = make_timeseries(
+        num_samples=args.timesteps,
+        adjacency=adj_matrix,
+        dt=0.01,
+        J=0.4,
+        K=-0.8,
+        omega=0.0,
+        snr=args.snr,
+        num_trajectories=num_trajectories,
+    )
+    return adj_matrix, timeseries, t_derivs
+
+
+def swarmalator_fex_specs(device, args):
+    from FEX.helpers.operations import add, safe_div, sin, square
+    from FEX.helpers.tree_configs import TreeConfig
+    from FEX.models.nodes import Node
+
+    def phase_tree(_):
+        def leaf(i):
+            return Node(operation_type='leaf', leaf_idx=i)
+        def unary(op, child):
+            return Node(operation_type='unary', operation=op, left=child)
+        def binary(op, left, right):
+            return Node(operation_type='binary', operation=op, left=left, right=right)
+        distance_squared = binary(add, unary(square, leaf(1)), unary(square, leaf(2)))
+        return binary(safe_div, unary(sin, leaf(0)), distance_squared)
+
+    phase_config = TreeConfig(phase_tree, lambda: [], num_leaves=3)
+    return {
+        2: ("coupled", dict(
+            self_fex_struct="depth_1_tree_config", inter_fex_struct="depth_1_tree_config",
+            target_dim=2, controller_epochs=300, controller_lr=0.002, num_fex_epochs=100,
+            finetune_epochs=10000, finetune_lr=1e-4, self_lr=2e-3, inter_lr=2e-3, bfgs_epochs=0,
+            bfgs_lr=0.5, poolsize=8, device=device, expression_threshold=0.01,
+        ), dict(num_workers=args.num_workers, finetune_bs=64)),
+    }
+
+
 DATA_FNS = {
     "hr": hr_data,
     "lorenz": lorenz_data,
     "kuramoto": kuramoto_data,
     "traffic_sensors": traffic_sensors_data,
     "obs_rossler": obs_rossler_data,
+    "swarmalator": swarmalator_data,
 }
 SPEC_FNS = {
     "hr": hr_fex_specs,
@@ -150,6 +203,7 @@ SPEC_FNS = {
     "kuramoto": kuramoto_fex_specs,
     "traffic_sensors": traffic_sensors_fex_specs,
     "obs_rossler": obs_rossler_fex_specs,
+    "swarmalator": swarmalator_fex_specs,
 }
 
 
