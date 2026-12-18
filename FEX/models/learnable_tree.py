@@ -8,6 +8,7 @@ import torch
 import torch.nn as nn
 from .nodes import Node, UnaryOperation, BinaryOperation
 from ..helpers.tree_configs import TREE_CONFIGS
+from ..helpers.operations import EPS
 
 import logging
 tree_logger = logging.getLogger("debug_tree")
@@ -205,7 +206,7 @@ class FEX(nn.Module):
         return build(self.parent_node)
 
     def symbolic_expression(self, variable_names=None):
-        """Build the paper-style elementwise leaf expression with SymPy."""
+        """Build a rounded, thresholded expression; safe division is shown as division."""
         import sympy as sp
         digits = -math.floor(math.log10(self.expr_thresh)) + 1
 
@@ -229,6 +230,11 @@ class FEX(nn.Module):
                 return value
             if op_name == "square":
                 return value ** 2
+            if op_name == "safe_sqrt":
+                return sp.Piecewise(
+                    (sp.sqrt(sp.Float(EPS)), value < sp.Float(EPS)),
+                    (sp.sqrt(value), True),
+                )
             if op_name == "cube":
                 return value ** 3
             if op_name == "fourth_power":

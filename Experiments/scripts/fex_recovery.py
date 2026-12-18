@@ -47,7 +47,7 @@ def hr_fex_specs(device, args):
 
 
 def lorenz_data(args):
-    from Experiments.data.Lorenz.generate_data import make_adjacency, make_data
+    from Lorenz.generate_data import make_adjacency, make_data
 
     adj_matrix = make_adjacency(100, 3)
     timeseries, t_derivs = make_data(num_samples=args.timesteps, adjacency=adj_matrix, snr=args.snr, coupling=0.8, smoothing=args.smoothing)
@@ -128,13 +128,15 @@ def obs_rossler_data(args):
 
 def obs_rossler_fex_specs(device, args):
     return {
-        0: ("coupled", dict(
-            self_fex_struct="depth_2_tree_config", inter_fex_struct="depth_2_tree_config",
-            target_dim=0, controller_epochs=150, controller_lr=0.01, num_fex_epochs=100, finetune_epochs=5000,
-            finetune_lr=2e-4, self_lr=0.2, inter_lr=0.2, bfgs_epochs=0, bfgs_lr=0.5,
-            poolsize=8, device=device, expression_threshold=0.05,
-        ), dict(num_workers=args.num_workers, finetune_bs=64)),
-    }
+         0: ("coupled", dict(
+             self_fex_struct="depth_2_tree_config", inter_fex_struct="depth_2_tree_config",
+             target_dim=0, controller_epochs=150, controller_lr=0.01, num_fex_epochs=100, finetune_epochs=5000,
+             finetune_lr=2e-4, self_lr=0.2, inter_lr=0.2, bfgs_epochs=0, bfgs_lr=0.5,
+             target_dim=0, controller_epochs=200, controller_lr=0.002, num_fex_epochs=80, finetune_epochs=5000,
+             finetune_lr=1e-3, self_lr=0.2, inter_lr=0.2, bfgs_epochs=0, bfgs_lr=0.5,
+             poolsize=8, device=device, expression_threshold=0.05,
+         ), dict(num_workers=args.num_workers, finetune_bs=64)),
+     }
 
 
 def swarmalator_data(args):
@@ -148,7 +150,7 @@ def swarmalator_data(args):
     from Experiments.networks import random_undirected_adjacency
 
     num_nodes = 50
-    num_trajectories = 5
+    num_trajectories = args.num_trajectories
     adj_matrix = random_undirected_adjacency(num_nodes, target_degree=4)
     timeseries, t_derivs = make_timeseries(
         num_samples=args.timesteps,
@@ -164,27 +166,13 @@ def swarmalator_data(args):
 
 
 def swarmalator_fex_specs(device, args):
-    from FEX.helpers.operations import add, safe_div, sin, square
-    from FEX.helpers.tree_configs import TreeConfig
-    from FEX.models.nodes import Node
 
-    def phase_tree(_):
-        def leaf(i):
-            return Node(operation_type='leaf', leaf_idx=i)
-        def unary(op, child):
-            return Node(operation_type='unary', operation=op, left=child)
-        def binary(op, left, right):
-            return Node(operation_type='binary', operation=op, left=left, right=right)
-        distance_squared = binary(add, unary(square, leaf(1)), unary(square, leaf(2)))
-        return binary(safe_div, unary(sin, leaf(0)), distance_squared)
-
-    phase_config = TreeConfig(phase_tree, lambda: [], num_leaves=3)
     return {
         2: ("coupled", dict(
-            self_fex_struct="depth_1_tree_config", inter_fex_struct="depth_1_tree_config",
-            target_dim=2, controller_epochs=300, controller_lr=0.002, num_fex_epochs=100,
-            finetune_epochs=10000, finetune_lr=1e-4, self_lr=2e-3, inter_lr=2e-3, bfgs_epochs=0,
-            bfgs_lr=0.5, poolsize=8, device=device, expression_threshold=0.01,
+            self_fex_struct="depth_1_tree_config", inter_fex_struct="swarmalator_phase_config",
+            target_dim=2, controller_epochs=300, controller_lr=0.002, num_fex_epochs=80,
+            finetune_epochs=5000, finetune_lr=1e-4, self_lr=1e-2, inter_lr=1e-2, bfgs_epochs=0,
+            bfgs_lr=0.5, poolsize=8, device=device, expression_threshold=0.1,
         ), dict(num_workers=args.num_workers, finetune_bs=64)),
     }
 
@@ -250,10 +238,8 @@ def main():
     )
     parser.add_argument("--snr", type=float, default=None)
     parser.add_argument("--timesteps", type=int, default=5000)
-    parser.add_argument("--network", type=int, default=1, help="Observed Rossler network index")
-    parser.add_argument("--coupling", type=int, default=20, help="Observed Rossler coupling index")
-    parser.add_argument("--repetition", type=int, default=1, help="Observed Rossler repetition")
-    parser.add_argument("--phase", action="store_true", help="Use observed Rossler unwrapped phase")
+    parser.add_argument("--num_trajectories", type=int, default=5, help="Number of trajectories for swarmalator experiment")
+
     parser.add_argument(
         "--smoothing",
         type=bool,

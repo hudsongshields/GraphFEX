@@ -80,7 +80,7 @@ def make_timeseries(
     
     for _ in range(num_trajectories):
         states = torch.empty(num_samples, num_nodes, 3, device=adjacency.device, dtype=adjacency.dtype)
-        states[0, :, :2].uniform_(-1.0, 1.0)
+        states[0, :, :2].uniform_(-2.0, 2.0)
         states[0, :, 2].uniform_(-math.pi, math.pi)
 
         with torch.no_grad():

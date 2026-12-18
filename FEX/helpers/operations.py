@@ -13,6 +13,10 @@ def square(x):
     return torch.square(x)
 
 
+def safe_sqrt(x):
+    return torch.sqrt(x.clamp(min=EPS))
+
+
 def cube(x):
     return torch.pow(x, 3)
 
@@ -68,6 +72,6 @@ UNARY_OPS = [
 BINARY_OPS = [
     add,
     mul,
-    sub,
-    # safe_div,
+    # sub,
+    safe_div,
 ]
