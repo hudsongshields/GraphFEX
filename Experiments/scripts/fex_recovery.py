@@ -111,7 +111,7 @@ def traffic_sensors_fex_specs(device, args):
         ), dict(num_workers=args.num_workers, finetune_bs=64)),
     }
 
-
+"""
 def obs_rossler_data(args):
     from Experiments.data.obsRossler.generate_data import DEFAULT_DT, make_data
 
@@ -137,7 +137,7 @@ def obs_rossler_fex_specs(device, args):
              poolsize=8, device=device, expression_threshold=0.05,
          ), dict(num_workers=args.num_workers, finetune_bs=64)),
      }
-
+"""
 
 def swarmalator_data(args):
     import sys
@@ -170,9 +170,9 @@ def swarmalator_fex_specs(device, args):
     return {
         2: ("coupled", dict(
             self_fex_struct="depth_1_tree_config", inter_fex_struct="swarmalator_phase_config",
-            target_dim=2, controller_epochs=300, controller_lr=0.002, num_fex_epochs=80,
-            finetune_epochs=5000, finetune_lr=1e-4, self_lr=1e-2, inter_lr=1e-2, bfgs_epochs=0,
-            bfgs_lr=0.5, poolsize=8, device=device, expression_threshold=0.1,
+            target_dim=2, controller_epochs=400, controller_lr=0.001, num_fex_epochs=80,
+            finetune_epochs=5000, finetune_lr=1e-4, self_lr=1e-2, inter_lr=1e-2, bfgs_epochs=20,
+            bfgs_lr=1.0, poolsize=10, device=device, expression_threshold=0.1,
         ), dict(num_workers=args.num_workers, finetune_bs=64)),
     }
 
@@ -182,7 +182,7 @@ DATA_FNS = {
     "lorenz": lorenz_data,
     "kuramoto": kuramoto_data,
     "traffic_sensors": traffic_sensors_data,
-    "obs_rossler": obs_rossler_data,
+#    "obs_rossler": obs_rossler_data,
     "swarmalator": swarmalator_data,
 }
 SPEC_FNS = {
@@ -190,7 +190,7 @@ SPEC_FNS = {
     "lorenz": lorenz_fex_specs,
     "kuramoto": kuramoto_fex_specs,
     "traffic_sensors": traffic_sensors_fex_specs,
-    "obs_rossler": obs_rossler_fex_specs,
+#    "obs_rossler": obs_rossler_fex_specs,
     "swarmalator": swarmalator_fex_specs,
 }
 
