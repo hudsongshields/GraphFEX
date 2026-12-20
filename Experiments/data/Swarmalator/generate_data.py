@@ -13,27 +13,28 @@ def swarmalator_rhs(
     K: float = 1.0,
     omega: float | torch.Tensor = 0.0,
 ):
-    """Evaluate spatial dynamics and inverse-square phase coupling for x, y, theta."""
+    """Evaluate spatial and phase dynamics for states ordered as x, y, z, theta."""
     differences = state.unsqueeze(0) - state.unsqueeze(1)
     dx = differences[:, :, 0]
     dy = differences[:, :, 1]
-    dtheta = differences[:, :, 2]
+    dz = differences[:, :, 2]
+    dtheta = differences[:, :, 3]
 
     active = adjacency != 0
     active = active & ~torch.eye(state.size(0), dtype=torch.bool, device=state.device)
-    distance_squared = dx.square() + dy.square()
+    distance_squared = dx.square() + dy.square() + dz.square()
     if torch.any(active & (distance_squared == 0)):
         raise ValueError("Connected swarmalators cannot occupy the same position.")
 
     safe_distance_squared = torch.where(active, distance_squared, 1.0)
-    distance = safe_distance_squared.sqrt()
     weights = torch.where(active, adjacency, 0.0)
-    spatial = weights * ((1.0 + J * torch.cos(dtheta)) / distance - 1.0 / safe_distance_squared)
+    spatial = weights * (1.0 + J * torch.cos(dtheta) - 1.0 / safe_distance_squared)
 
     return torch.stack(
         (
             (spatial * dx).sum(dim=1),
             (spatial * dy).sum(dim=1),
+            (spatial * dz).sum(dim=1),
             omega + (weights * K * torch.sin(dtheta) / safe_distance_squared).sum(dim=1),
         ),
         dim=-1,
@@ -66,6 +67,7 @@ def make_timeseries(
     omega: float | torch.Tensor = 0.0,
     num_trajectories: int = 1,
 ):
+    """Generate observations and derivatives with coordinates x, y, z, theta."""
 
     if num_samples < (11 if smoothing else 5):
         raise ValueError("At least 5 samples are required, or 11 with smoothing.")
@@ -79,9 +81,9 @@ def make_timeseries(
     all_derivatives = []
     
     for _ in range(num_trajectories):
-        states = torch.empty(num_samples, num_nodes, 3, device=adjacency.device, dtype=adjacency.dtype)
-        states[0, :, :2].uniform_(-2.0, 2.0)
-        states[0, :, 2].uniform_(-math.pi, math.pi)
+        states = torch.empty(num_samples, num_nodes, 4, device=adjacency.device, dtype=adjacency.dtype)
+        states[0, :, :3].uniform_(-2.0, 2.0)
+        states[0, :, 3].uniform_(-math.pi, math.pi)
 
         with torch.no_grad():
             for t in range(1, num_samples):

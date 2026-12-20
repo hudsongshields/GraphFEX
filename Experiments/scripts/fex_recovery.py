@@ -168,9 +168,9 @@ def swarmalator_data(args):
 def swarmalator_fex_specs(device, args):
 
     return {
-        2: ("coupled", dict(
-            self_fex_struct="depth_1_tree_config", inter_fex_struct="swarmalator_phase_config",
-            target_dim=2, controller_epochs=400, controller_lr=0.001, num_fex_epochs=80,
+        3: ("coupled", dict(
+            self_fex_struct="depth_1_tree_config", inter_fex_struct="depth_4_partial_config",
+            target_dim=3, controller_epochs=400, controller_lr=0.001, num_fex_epochs=80,
             finetune_epochs=5000, finetune_lr=1e-4, self_lr=1e-2, inter_lr=1e-2, bfgs_epochs=20,
             bfgs_lr=1.0, poolsize=10, device=device, expression_threshold=0.1,
         ), dict(num_workers=args.num_workers, finetune_bs=64)),
