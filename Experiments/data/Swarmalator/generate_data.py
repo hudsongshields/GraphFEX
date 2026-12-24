@@ -13,7 +13,6 @@ def swarmalator_rhs(
     K: float = 1.0,
     omega: float | torch.Tensor = 0.0,
 ):
-    """Evaluate spatial dynamics and inverse-square phase coupling for x, y, theta."""
     differences = state.unsqueeze(0) - state.unsqueeze(1)
     dx = differences[:, :, 0]
     dy = differences[:, :, 1]
@@ -26,9 +25,8 @@ def swarmalator_rhs(
         raise ValueError("Connected swarmalators cannot occupy the same position.")
 
     safe_distance_squared = torch.where(active, distance_squared, 1.0)
-    distance = safe_distance_squared.sqrt()
     weights = torch.where(active, adjacency, 0.0)
-    spatial = weights * ((1.0 + J * torch.cos(dtheta)) / distance - 1.0 / safe_distance_squared)
+    spatial = weights * (1.0 + J * torch.cos(dtheta) - 1.0 / safe_distance_squared)
 
     return torch.stack(
         (
