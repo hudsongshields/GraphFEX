@@ -214,6 +214,34 @@ depth_3_leaves_4_config = TreeConfig(tree_func=depth_3_leaves_4, ops_per_node_fu
 depth_4_partial_config = TreeConfig(tree_func=partial_depth_4_leaves_4, ops_per_node_func=ops_per_partial_depth_4_leaves_4, num_leaves=4)
 
 
+def swarmalator_phase_tree(sample_indices):
+    """Swarmalator phase interaction tree with 3 leaves.
+    
+    Leaf 0: theta difference (theta_j - theta_i)
+    Leaf 1: x coordinate difference (x_j - x_i)  
+    Leaf 2: y coordinate difference (y_j - y_i)
+    """
+    leaf1 = Node(operation_type="leaf", leaf_idx=0, name="leaf1", operation=None)
+    leaf2 = Node(operation_type="leaf", leaf_idx=1, name="leaf2", operation=None)
+    leaf3 = Node(operation_type="leaf", leaf_idx=2, name="leaf3", operation=None)
+
+    l2_branch1 = Node(operation_type="unary", operation=UNARY_OPS[sample_indices[2]], left=leaf1, name="l2_branch1")
+    l2_branch2 = Node(operation_type="unary", operation=UNARY_OPS[sample_indices[3]], left=leaf2, name="l2_branch2")
+    l2_branch3 = Node(operation_type="unary", operation=UNARY_OPS[sample_indices[4]], left=leaf3, name="l2_branch3")
+
+    l1_branch1 = Node(operation_type="binary", operation=BINARY_OPS[sample_indices[1]], left=l2_branch2, right=l2_branch3, name="l1_branch1")
+
+    parent_node = Node(operation_type="binary", operation=BINARY_OPS[sample_indices[0]], left=l2_branch1, right=l1_branch1, name="parent_node")
+
+    return parent_node
+
+def ops_per_swarmalator_phase():
+    return [len(BINARY_OPS), len(BINARY_OPS), len(UNARY_OPS), len(UNARY_OPS), len(UNARY_OPS)]
+
+
+swarmalator_phase_config = TreeConfig(tree_func=swarmalator_phase_tree, ops_per_node_func=ops_per_swarmalator_phase, num_leaves=3)
+
+
 TREE_CONFIGS = {
     "depth_1_tree_config": depth_1_tree_config,
     "depth_2_tree_config": depth_2_tree_config,
@@ -222,6 +250,8 @@ TREE_CONFIGS = {
     "depth_3_leaves_4_config": depth_3_leaves_4_config,
     "depth_3_partial_config": TreeConfig(tree_func=depth_3_partial, ops_per_node_func=ops_per_depth_3_partial, num_leaves=3),
     "depth_4_partial_config": depth_4_partial_config,
+    "swarmalator_phase_config": swarmalator_phase_config,
+
     "test_config": TreeConfig(tree_func=test_config, ops_per_node_func=ops_per_test_config, num_leaves=2),
 }
 

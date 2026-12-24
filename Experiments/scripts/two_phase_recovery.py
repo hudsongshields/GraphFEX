@@ -79,7 +79,7 @@ def hr_data(snr):
 
 
 def lorenz_data(snr):
-    from Lorenz.generate_data import make_adjacency, make_data
+    from Experiments.data.Lorenz.generate_data import make_adjacency, make_data
 
     adj_matrix = make_adjacency(100, 3)
     timeseries, t_derivs = make_data(num_samples=5000, adjacency=adj_matrix, snr=snr, coupling=0.8, smoothing=False)
